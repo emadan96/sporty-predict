@@ -3,7 +3,7 @@ import { fitRatings } from './ratings.js';
 import { marketInputs, solveLambdas, solveHtShare, bookLabel } from './market.js';
 import { similarMatches, countsToMatrix } from './similar.js';
 import {
-  scoreMatrix, blendMatrices, marketsFrom, marketsHT, htftJoint, halfComparison, asianHandicap, asianTotal, overround,
+  scoreMatrix, blendMatrices, marketsFrom, marketsHT, htftJoint, halfComparison, asianHandicap, asianTotal, overround, devig,
 } from './poisson.js';
 
 const DAY = 86_400_000;
@@ -222,16 +222,44 @@ function buildTrends(ft, ht, aFt, aHt, sim) {
 
 // ---------------------------------------------------------------- value bets
 
-function valueBets(match, ft, ah, totalLine, FT) {
+const SHARP_BOOKS = ['ps', 'sbo', 'b188', 'dafa'];
+
+/**
+ * Rules deciding which prices count as value bets.
+ * - exclude: avg/max are not prices you can take at one bookmaker; Betfair Exchange prices in the
+ *   historical data are often stale outliers and lost money in the backtest even after commission.
+ * - minEdge/maxEdge: very large "edges" are almost always stale or anomalous prices, not real value.
+ * - sharp: when a sharp book prices the market, the price must also beat its fair (de-vigged) odds.
+ * Chosen with `npm run backtest` (value-bet simulation); see that output before changing them.
+ */
+export const VALUE_RULES = {
+  exclude: ['avg', 'max', 'bfe'],
+  minEdge: 0.03,
+  maxEdge: 0.10,
+  minP: 0.15,
+  sharp: true,
+};
+export const LEGACY_VALUE_RULES = { exclude: ['avg'], minEdge: 0.03, maxEdge: Infinity, minP: 0.15, sharp: false };
+
+export function valueBets(match, ft, ah, totalLine, FT, rules = VALUE_RULES) {
   const out = [];
   const o = match.odds || {};
-  const skip = new Set(['line', 'avg']);
+  const skip = new Set(['line', ...rules.exclude]);
   const scan = (group, idx, market, sel, p, evFn) => {
     if (!group) return;
+    let sharpFair = null;
+    if (rules.sharp) {
+      const sb = SHARP_BOOKS.find((b) => Array.isArray(group[b]) && group[b].every((x) => x > 1));
+      const q = sb && devig(group[sb]);
+      if (q) sharpFair = 1 / q[idx];
+    }
     for (const [book, odds] of Object.entries(group)) {
       if (skip.has(book) || !Array.isArray(odds) || !odds[idx]) continue;
-      const edge = evFn ? evFn(odds[idx]) : p * odds[idx] - 1;
-      if (edge > 0.03 && p > 0.15) out.push({ market, selection: sel, p, fair: 1 / p, book: bookLabel(book), odds: odds[idx], edge });
+      const x = odds[idx];
+      const edge = evFn ? evFn(x) : p * x - 1;
+      if (edge <= rules.minEdge || edge > rules.maxEdge || p <= rules.minP) continue;
+      if (sharpFair !== null && !SHARP_BOOKS.includes(book) && x <= sharpFair) continue;
+      out.push({ market, selection: sel, p, fair: 1 / p, book: bookLabel(book), odds: odds[idx], edge });
     }
   };
   scan(o.x12, 0, '1X2', '1', ft.x12.home);

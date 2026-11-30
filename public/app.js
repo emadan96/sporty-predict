@@ -157,7 +157,7 @@ function renderSidebar() {
 }
 
 const FILTERS = [
-  ['all', 'Tutte'], ['live', 'Live'], ['upcoming', 'In programma'], ['finished', 'Finite'],
+  ['all', 'Tutte'], ['live', 'Live'], ['upcoming', 'In programma'], ['value', 'Value'], ['finished', 'Finite'],
 ];
 
 // Kick-off time slots (Rome time). 'next' = not started yet, within the next 3 hours (today only).
@@ -386,13 +386,15 @@ function openOrderSheet() {
 }
 
 const STAR = '<svg class="star" viewBox="0 0 24 24" width="13" height="13" aria-label="Campionato principale"><path fill="currentColor" d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z"/></svg>';
+// Value bets are pre-match: the badge is hidden once a match starts, so the filter matches it.
+const isValue = (m) => m.status === 'NS' && Boolean(m.pred?.hasValue);
 function passStatus(m) {
   switch (state.filter) {
     case 'live': return m.status === 'LIVE';
     case 'upcoming': return m.status === 'NS';
     case 'finished': return m.status === 'FT';
     case 'odds': return Boolean(m.move?.cur?.x12);
-    case 'value': return m.pred?.hasValue;
+    case 'value': return isValue(m);
     case 'alta': return m.pred?.confidence === 'alta';
     default: return true;
   }
@@ -413,7 +415,8 @@ function renderList() {
   for (const l of leagues) for (const m of l.matches) if (passStatus(m)) for (const [k] of TIME_SLOTS) if (passTime(m, k)) slotCount[k]++;
   const isToday = state.date === todayRome();
   let liveCount = 0;
-  for (const l of leagues) for (const m of l.matches) if (m.status === 'LIVE') liveCount++;
+  let valueCount = 0;
+  for (const l of leagues) for (const m of l.matches) { if (m.status === 'LIVE') liveCount++; if (isValue(m)) valueCount++; }
   if (state.time.startsWith('next') && !isToday) state.time = 'all';
   let total = 0, hits = 0, played = 0;
   const byTime = state.time !== 'all'; // time filter: one list in kick-off order
@@ -477,7 +480,7 @@ function renderList() {
       </label>
       <button class="chip top-chip ${state.topFirst && !byTime ? 'active' : ''}" data-top ${byTime ? 'disabled title="Con il filtro orario le partite sono in ordine di inizio"' : 'title="Coppe europee, top 5 campionati e grandi tornei per nazionali sempre in alto"'}>${STAR}Top in alto</button>
       ${!byTime && !state.league && (state.data.leagues || []).length > 1 ? `<button class="chip ord-chip" data-order title="Scegli l'ordine delle competizioni">${GRIP}Riordina</button>` : ''}
-      ${FILTERS.map(([k, v]) => `<button class="chip ${state.filter === k ? 'active' : ''}" data-filter="${k}">${k === 'live' && liveCount ? `<span class="ldot"></span>${v} <b class="num">${liveCount}</b>` : v}</button>`).join('')}
+      ${FILTERS.map(([k, v]) => `<button class="chip ${state.filter === k ? 'active' : ''}" data-filter="${k}">${k === 'live' && liveCount ? `<span class="ldot"></span>${v} <b class="num">${liveCount}</b>` : k === 'value' && valueCount ? `${v} <b class="num">${valueCount}</b>` : v}</button>`).join('')}
       ${played ? `<span class="chip stat" title="Esito 1X2 più probabile indovinato sulle partite finite mostrate">1X2 centrati <b>${hits}/${played}</b> (${pct(hits / played)})</span>` : ''}
     </div>
     ${total ? blocks : `<div class="empty">Nessuna partita ${state.filter !== 'all' || state.time !== 'all' ? 'con questi filtri' : 'per questa data'}${state.league ? ' in questa competizione' : ''}.<br><br>

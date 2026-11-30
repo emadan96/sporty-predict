@@ -56,7 +56,7 @@ Nessuna dipendenza esterna: serve solo Node ≥ 20.
 3. **Fusione**: 70% mercato + 30% rating → matrice dei risultati Dixon-Coles. Il primo tempo usa la quota di goal del primo tempo stimata sul campionato; il 2° tempo è la parte restante, così il Parziale/Finale è coerente.
 4. **Archivio quote simili**: le 200 partite storiche con il profilo di quota più vicino (prima del calcio d'inizio) vengono fuse con le matrici finale e primo tempo (peso ~20%).
 
-Mercati: 1X2, doppia chance, draw no bet, U/O 0.5–5.5, Goal/No Goal, pari/dispari, multigol finale/primo tempo/casa/ospite, somma goal, risultato esatto (finale e primo tempo, con mappa di calore), Parziale/Finale, 2° tempo, tempo con più goal, value bet confrontando le quote "giuste" con Bet365/media/max.
+Mercati: 1X2, doppia chance, draw no bet, U/O 0.5–5.5, Goal/No Goal, pari/dispari, multigol finale/primo tempo/casa/ospite, somma goal, risultato esatto (finale e primo tempo, con mappa di calore), Parziale/Finale, 2° tempo, tempo con più goal, value bet confrontando le quote "giuste" con quelle dei singoli bookmaker (vantaggio 3–10%, la quota deve battere anche quella "giusta" di Pinnacle/SBOBET quando c'è; criteri in `VALUE_RULES`, verificati con `npm run backtest`).
 
 ## Struttura
 

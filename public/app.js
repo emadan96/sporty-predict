@@ -580,11 +580,11 @@ function rowHtml(m, cols, league = null) {
 
 // ---------------------------------------------------------------- live (risultati, minuto, eventi)
 // /api/live (worker/index.js online, server/index.js in locale) answers with the matches in progress, cached
-// 60 s at the edge. The browser asks only while the page is visible and a match of the shown day is live or
+// 18 s on the server. The browser asks only while the page is visible and a match of the shown day is live or
 // about to start; the answer is merged into the matches already on screen and only those rows are redrawn.
 const LIVE_ST = new Set(['1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE', 'INT', 'SUSP']);
 const FIN_ST = new Set(['FT', 'AET', 'PEN']);
-const LIVE_EVERY = 60_000;
+const LIVE_EVERY = 20_000; // keep above TTL in worker/index.js
 const live = { map: new Map(), at: 0, t: 0, busy: false }; // at: when we asked, t: when the server fetched it
 
 function liveClock(lv, long = false) {
@@ -673,11 +673,11 @@ function updateLive() {
 async function pollLive() {
   if (live.busy || document.hidden || !liveWanted()) return;
   if (Date.now() - live.at < LIVE_EVERY - 5000) { updateLive(); return; } // fresh enough: just apply it
-  live.busy = true;
+  live.busy = true; live.at = Date.now();
   try {
     const r = await api('/api/live');
     live.map = new Map((r.matches || []).map((x) => [x.id, x]));
-    live.at = Date.now(); live.t = r.t || live.at;
+    live.t = r.t || live.at;
     updateLive();
   } catch { /* offline or key missing: the hourly data stays on screen */ } finally { live.busy = false; }
 }

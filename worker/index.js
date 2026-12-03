@@ -1,17 +1,17 @@
 // Sito statico (dist/) + un solo endpoint dinamico: /api/live, risultati ed eventi delle partite in corso.
 // Tutte le richieste passano da UN Durable Object (LiveHub): una sola copia dei dati per tutto il mondo, quindi
-// risposte sempre coerenti e al massimo una chiamata ad API-Football al minuto, qualunque sia il numero di visitatori.
+// risposte sempre coerenti e al massimo un aggiornamento da API-Football ogni 18 s, qualunque sia il numero di visitatori.
 // Secret richiesto: APIFOOTBALL_KEY (npx wrangler secret put APIFOOTBALL_KEY).
 //
-// Ogni refresh (solo se qualcuno chiede, al massimo ogni 60 s):
+// Ogni refresh (solo se qualcuno chiede, al massimo ogni 18 s):
 //   fixtures?live=all                partite in corso con eventi
 //   fixtures?ids=…                   partite appena uscite dalla lista live: risultato finale con eventi (tenuto 3 h)
 //   fixtures?date=oggi (ogni 5 min)  risultati finali di oggi, anche di partite finite quando nessuno guardava
 // Se API-Football risponde con un errore (es. 429) si continua a servire l'ultimo dato buono e si riprova dopo 20 s.
 import { DurableObject } from 'cloudflare:workers';
-import { liveRow, FINISHED } from '../server/providers/apifootball/events.js';
+import { liveRow, FINISHED, LIVE } from '../server/providers/apifootball/events.js';
 
-const TTL = 60_000;
+const TTL = 18_000; // just under the browser's 20 s poll, or every other poll would get the old copy; ~4800 calls/day at worst (plan: 7500)
 const RETRY_AFTER_ERROR = 20_000;
 const FINALS_EVERY = 5 * 60_000;
 const RECENT_MS = 3 * 3_600_000;
@@ -55,7 +55,7 @@ export class LiveHub extends DurableObject {
         for (const x of await this.af(`fixtures?ids=${gone.slice(i, i + 20).join('-')}&timezone=Europe/Rome`)) {
           const r = liveRow(x);
           if (FINISHED.has(r.st)) s.recent[r.id] = { ...r, t: now };
-          else if (!live[r.id]) live[r.id] = r; // briefly missing from the live list
+          else if (LIVE.has(r.st) && !live[r.id]) live[r.id] = r; // briefly missing from the live list (abandoned ones are dropped, not asked again forever)
         }
       } catch { /* retried at the next refresh: they are still in s.live */ for (const id of gone.slice(i)) if (!live[id]) live[id] = s.live[id]; break; }
     }

@@ -82,10 +82,10 @@ const routes = {
 
   'GET /api/search': (q) => api.search(q.get('q')),
 
-  // Same answer as worker/index.js online (without the "just finished" memory): cached 60 s on disk.
+  // Same answer as worker/index.js online (without the "just finished" memory): cached 18 s on disk.
   'GET /api/live': async () => {
     if (!env.apiKey) return { status: 503, body: { error: 'APIFOOTBALL_KEY non impostata' } };
-    const body = await new ApiFootball().get('fixtures', { live: 'all', timezone: 'Europe/Rome' }, { ttlHours: 1 / 60 });
+    const body = await new ApiFootball().get('fixtures', { live: 'all', timezone: 'Europe/Rome' }, { ttlHours: 18 / 3600 });
     return { t: Date.now(), matches: (body.response || []).map(liveRow) };
   },
 

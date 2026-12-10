@@ -116,6 +116,8 @@ async function loadList(date, league) {
     const slow = setTimeout(() => { $('#main').innerHTML = '<div class="loading"><span class="spinner"></span>Calcolo pronostici…</div>'; }, 150);
     try { state.data = await fetchDay(date); } finally { clearTimeout(slow); }
   }
+  // live may already be here (asked at boot): draw the list with it, no flash of the hourly scores
+  for (const l of state.data?.leagues || []) for (const m of l.matches) applyLiveTo(m);
   // Coming back from a match sheet: the same list is already on screen, keep it (and its loaded
   // logos) instead of rebuilding everything.
   const key = `${date}|${state.league || ''}`;
@@ -670,8 +672,8 @@ function updateLive() {
   }
 }
 
-async function pollLive() {
-  if (live.busy || document.hidden || !liveWanted()) return;
+async function pollLive(force = false) {
+  if (live.busy || document.hidden || !(force || liveWanted())) return;
   if (Date.now() - live.at < LIVE_EVERY - 5000) { updateLive(); return; } // fresh enough: just apply it
   live.busy = true; live.at = Date.now();
   try {
@@ -683,6 +685,8 @@ async function pollLive() {
 }
 setInterval(pollLive, LIVE_EVERY);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) pollLive(); });
+window.addEventListener('pageshow', (e) => { if (e.persisted) pollLive(); }); // mobile back/forward cache
+window.addEventListener('online', () => pollLive());
 
 const VAR_IT = { 'Goal cancelled': 'Gol annullato', 'Goal Disallowed - offside': 'Gol annullato (fuorigioco)', 'Goal Disallowed': 'Gol annullato',
   'Goal confirmed': 'Gol convalidato', 'Penalty confirmed': 'Rigore confermato', 'Penalty cancelled': 'Rigore revocato', 'Card upgrade': 'Cartellino cambiato',
@@ -1382,6 +1386,7 @@ $('#nav-backdrop').addEventListener('click', closeNav);
 $('#leagues').addEventListener('click', (e) => { if (e.target.closest('a')) closeNav(); });
 
 window.addEventListener('hashchange', () => { closeNav(); route(); });
+pollLive(true); // in parallel with the boot requests, not after them
 (async () => {
   [state.leagues, state.dates, state.status] = await Promise.all([api('/api/leagues'), api('/api/dates'), api('/api/status')]);
   wasSyncing = state.status.apiFootball.syncing;

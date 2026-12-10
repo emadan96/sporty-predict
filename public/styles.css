@@ -660,6 +660,32 @@ html, .sidebar, .detail, .search-results, .card table.t, .table-scroll {
 .row.goal, .sb-mid .big.goal { animation: goal-flash 4s ease-out; }
 @keyframes goal-flash { 0%, 30% { background: color-mix(in srgb, var(--negative) 28%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .row.goal, .sb-mid .big.goal { animation: none; } }
+/* starred match */
+.tcol { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.mstar {
+  display: inline-grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 999px; background: transparent;
+  color: var(--muted-foreground); opacity: .5; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.mstar:hover { opacity: 1; background: var(--muted); }
+.mstar.on { opacity: 1; color: #65a30d; }
+.dark .mstar.on { color: var(--primary); }
+.mstar.on svg { fill: currentColor; }
+.d-top .mstar { width: 26px; height: 26px; }
+/* events bar (0'–90') in the Cronaca card */
+.evbar { display: grid; grid-template-columns: 22px 1fr; column-gap: 8px; align-items: center; margin: 4px 0 16px; padding-right: 10px; }
+.eb-team { display: grid; place-items: center; }
+.eb-team img { width: 18px; height: 18px; object-fit: contain; }
+.eb-team small { font-size: 9px; font-weight: 700; color: var(--muted-foreground); }
+.eb-row { position: relative; height: 20px; }
+.eb-m { position: absolute; top: 50%; transform: translate(-50%, -50%); display: grid; place-items: center; line-height: 1; cursor: default; }
+.eb-m .ev-ico { font-size: 13px; }
+.eb-track { position: relative; height: 6px; border-radius: 999px; background: var(--muted); }
+.eb-track i { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: color-mix(in srgb, var(--primary) 55%, var(--muted)); }
+.eb-track b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--muted-foreground); opacity: .5; }
+.eb-ticks { position: relative; height: 14px; font-size: 10px; color: var(--muted-foreground); }
+.eb-ticks span { position: absolute; top: 2px; transform: translateX(-50%); }
+.eb-ticks span:first-child { transform: none; }
+.eb-ticks span:last-child { transform: translateX(-100%); }
 .stats { display: grid; gap: 12px; }
 .st { display: grid; grid-template-columns: 3em 1fr 3em; align-items: center; font-size: 13px; row-gap: 5px; }
 .st .k { text-align: center; color: var(--muted-foreground); }

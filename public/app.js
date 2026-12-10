@@ -43,7 +43,7 @@ const store = {
 };
 
 const state = {
-  leagues: [], dates: null, status: null, date: null, league: null, filter: 'all', time: 'all', topFirst: store.get('topFirst', true), favs: new Set(store.get('favs', [])), data: null, detail: null, tab: 'over', sub: { pred: 'ft', odds: 'book' },
+  leagues: [], dates: null, status: null, date: null, league: null, filter: 'all', time: 'all', topFirst: store.get('topFirst', true), favs: new Set(store.get('favs', [])), favMatches: new Set(store.get('favMatches', [])), data: null, detail: null, tab: 'over', sub: { pred: 'ft', odds: 'book' },
   tf: 'FT', trendTf: 'FT', collapsed: new Set(store.get('collapsed', [])),
 };
 const leagueBy = (code) => state.leagues.find((l) => l.code === code) || state.data?.leagues.find((l) => l.code === code) || { code, name: code, country: '' };
@@ -159,8 +159,24 @@ function renderSidebar() {
 }
 
 const FILTERS = [
-  ['all', 'Tutte'], ['live', 'Live'], ['upcoming', 'In programma'], ['value', 'Value'], ['finished', 'Finite'],
+  ['all', 'Tutte'], ['fav', 'Preferite'], ['live', 'Live'], ['upcoming', 'In programma'], ['value', 'Value'], ['finished', 'Finite'],
 ];
+
+// Starred matches (ids, newest last). One capture listener serves every star (list rows, rows redrawn by
+// the live update, match sheet) and stops the click before it opens the match.
+const MSTAR = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z"/></svg>';
+const isStarred = (id) => state.favMatches.has(id);
+const starBtn = (id) => `<button class="mstar ${isStarred(id) ? 'on' : ''}" data-mstar="${esc(id)}" aria-pressed="${isStarred(id)}" aria-label="Partita preferita" title="Partita preferita">${MSTAR}</button>`;
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-mstar]');
+  if (!b) return;
+  e.stopPropagation(); e.preventDefault();
+  const id = b.dataset.mstar, on = !isStarred(id);
+  if (on) state.favMatches.add(id); else state.favMatches.delete(id);
+  store.set('favMatches', [...state.favMatches].slice(-300)); // old matches drop off, storage stays small
+  document.querySelectorAll(`[data-mstar="${CSS.escape(id)}"]`).forEach((x) => { x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
+  if (renderList.shownData === state.data && $('#main .datebar')) renderList(); // "Preferite" count (and list, with that filter)
+}, true);
 
 // Kick-off time slots (Rome time). 'next' = not started yet, within the next 3 hours (today only).
 const TIME_SLOTS = [
@@ -392,6 +408,7 @@ const STAR = '<svg class="star" viewBox="0 0 24 24" width="13" height="13" aria-
 const isValue = (m) => m.status === 'NS' && Boolean(m.pred?.hasValue);
 function passStatus(m) {
   switch (state.filter) {
+    case 'fav': return isStarred(m.id);
     case 'live': return m.status === 'LIVE';
     case 'upcoming': return m.status === 'NS';
     case 'finished': return m.status === 'FT';
@@ -417,8 +434,8 @@ function renderList() {
   for (const l of leagues) for (const m of l.matches) if (passStatus(m)) for (const [k] of TIME_SLOTS) if (passTime(m, k)) slotCount[k]++;
   const isToday = state.date === todayRome();
   let liveCount = 0;
-  let valueCount = 0;
-  for (const l of leagues) for (const m of l.matches) { if (m.status === 'LIVE') liveCount++; if (isValue(m)) valueCount++; }
+  let valueCount = 0, favCount = 0;
+  for (const l of leagues) for (const m of l.matches) { if (m.status === 'LIVE') liveCount++; if (isValue(m)) valueCount++; if (isStarred(m.id)) favCount++; }
   if (state.time.startsWith('next') && !isToday) state.time = 'all';
   let total = 0, hits = 0, played = 0;
   const byTime = state.time !== 'all'; // time filter: one list in kick-off order
@@ -482,7 +499,7 @@ function renderList() {
       </label>
       <button class="chip top-chip ${state.topFirst && !byTime ? 'active' : ''}" data-top ${byTime ? 'disabled title="Con il filtro orario le partite sono in ordine di inizio"' : 'title="Coppe europee, top 5 campionati e grandi tornei per nazionali sempre in alto"'}>${STAR}Top in alto</button>
       ${!byTime && !state.league && (state.data.leagues || []).length > 1 ? `<button class="chip ord-chip" data-order title="Scegli l'ordine delle competizioni">${GRIP}Riordina</button>` : ''}
-      ${FILTERS.map(([k, v]) => `<button class="chip ${state.filter === k ? 'active' : ''}" data-filter="${k}">${k === 'live' && liveCount ? `<span class="ldot"></span>${v} <b class="num">${liveCount}</b>` : k === 'value' && valueCount ? `${v} <b class="num">${valueCount}</b>` : v}</button>`).join('')}
+      ${FILTERS.map(([k, v]) => `<button class="chip ${state.filter === k ? 'active' : ''}" data-filter="${k}">${k === 'live' && liveCount ? `<span class="ldot"></span>${v} <b class="num">${liveCount}</b>` : k === 'value' && valueCount ? `${v} <b class="num">${valueCount}</b>` : k === 'fav' && favCount ? `${v} <b class="num">${favCount}</b>` : v}</button>`).join('')}
       ${played ? `<span class="chip stat" title="Esito 1X2 più probabile indovinato sulle partite finite mostrate">1X2 centrati <b>${hits}/${played}</b> (${pct(hits / played)})</span>` : ''}
     </div>
     ${total ? blocks : `<div class="empty">Nessuna partita ${state.filter !== 'all' || state.time !== 'all' ? 'con questi filtri' : 'per questa data'}${state.league ? ' in questa competizione' : ''}.<br><br>
@@ -568,7 +585,7 @@ function rowHtml(m, cols, league = null) {
   const rc = (i) => (m.rc?.[i] ? `<i class="rcard" title="${m.rc[i] > 1 ? `${m.rc[i]} espulsioni` : 'Espulsione'}">${m.rc[i] > 1 ? m.rc[i] : ''}</i>` : '');
   return `
     <div class="row ${league && (isMajor(league.code) || isFav(league.code)) ? 'major' : ''}" data-id="${esc(m.id)}">
-      ${timeCell}
+      <div class="tcol">${timeCell}${starBtn(m.id)}</div>
       <div class="teams">
         ${league ? `<div class="tl">${leagueIcon(league)}<span>${esc(league.country)} · ${esc(league.name)}</span>${isMajor(league.code) ? STAR : ''}${isFav(league.code) ? `<i class="pin-mark">${PIN}</i>` : ''}</div>` : ''}
         <div class="t ${winH ? 'win' : ''}">${teamLogo(m.homeLogo)}<span class="tn" title="${esc(m.home)}">${esc(m.home)}</span>${rc(0)}${p?.hasValue && !fin && !lv ? '<span class="badge value">VALUE</span>' : ''}</div>
@@ -719,6 +736,24 @@ function evText(e) {
     default: return p;
   }
 }
+/** 0'–90' (120') bar: goals and cards of the home side above, away below; live, the bar fills up to the minute. */
+const BAR_ICON = { goal: '<i class="ev-ico ball">⚽</i>', pen: '<i class="ev-ico ball">⚽</i>', og: '<i class="ev-ico ball og">⚽</i>', yc: '<i class="ev-card y"></i>', y2: '<i class="ev-card y2"></i>', rc: '<i class="ev-card r"></i>' };
+function evBar(m, evs) {
+  const shown = evs.filter((e) => e.m != null && BAR_ICON[e.k]);
+  if (!shown.length) return '';
+  const lv = m.status === 'LIVE' ? m.live : null;
+  const end = m.afterExtra || evs.some((e) => e.m > 90) || ['ET', 'BT', 'P'].includes(lv?.st) ? 120 : 90;
+  const at = (min) => `${(Math.min(min, end) / end) * 100}%`;
+  const marks = (s) => shown.filter((e) => e.s === s).map((e) => `<span class="eb-m" style="left:${at(e.m)}" title="${e.m}${e.x ? `+${e.x}` : ''}' ${esc(e.p || '')}${e.k === 'og' ? ' (autogol)' : e.k === 'pen' ? ' (rigore)' : ''}">${BAR_ICON[e.k]}</span>`).join('');
+  const side = (name, logo) => (logo ? `<img src="${esc(logo)}" alt="${esc(name)}" title="${esc(name)}">` : `<small title="${esc(name)}">${esc(name.slice(0, 3).toUpperCase())}</small>`);
+  return `<div class="evbar">
+    <span class="eb-team">${side(m.home, m.homeLogo)}</span><div class="eb-row">${marks('h')}</div>
+    <span></span><div class="eb-track"><i style="width:${lv?.min != null ? at(lv.min) : '100%'}"></i><b style="left:${at(45)}"></b>${end > 90 ? `<b style="left:${at(90)}"></b>` : ''}</div>
+    <span class="eb-team">${side(m.away, m.awayLogo)}</span><div class="eb-row">${marks('a')}</div>
+    <span></span><div class="eb-ticks"><span style="left:0">0'</span><span style="left:${at(45)}">45'</span>${end > 90 ? `<span style="left:${at(90)}">90'</span>` : ''}<span style="left:100%">${end}'</span></div>
+  </div>`;
+}
+
 /** Match timeline: home events on the left, away on the right, with half-time and extra-time dividers. */
 function eventsCard(m) {
   const evs = [...(m.events || [])].sort((a, b) => (a.m ?? 0) - (b.m ?? 0) || (a.x ?? 0) - (b.x ?? 0));
@@ -734,6 +769,7 @@ function eventsCard(m) {
   }
   const lv = m.status === 'LIVE' ? m.live : null;
   return `<div class="card wide" id="ev-card"><h3>Cronaca${lv ? ' <span class="live-tag"><span class="ldot"></span>live</span>' : ''}</h3>
+    ${evBar(m, evs)}
     <div class="ev-head"><span>${esc(m.home)}</span><span></span><span>${esc(m.away)}</span></div>
     <div class="ev-list">${rows.join('')}</div></div>`;
 }
@@ -808,7 +844,7 @@ function renderDetail({ tabChanged = false } = {}) {
   $('#detail').innerHTML = `
     <div class="d-head">
       <div class="d-top">${leagueIcon(l)} ${esc(l.country)} · ${esc(l.name)}${m.round ? ` · ${esc(m.round)}` : ''} · ${fmtDateLong(m.date)} ${esc(m.time)}
-        <span class="badge conf-${p.confidence}">Fiducia ${p.confidence}</span>
+        <span class="badge conf-${p.confidence}">Fiducia ${p.confidence}</span>${starBtn(m.id)}
         <button class="d-close" aria-label="Chiudi">✕</button></div>
       <div class="scoreboard">
         <div class="sb-team">${crest(m.home, m.homeLogo)}<div class="name ${nameSize(m.home)}" title="${esc(m.home)}">${esc(m.home)}</div></div>

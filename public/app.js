@@ -645,7 +645,12 @@ function liveWanted() {
 
 function updateLive() {
   const changed = [];
-  for (const l of state.data?.leagues || []) for (const m of l.matches) { const was = m.status; if (applyLiveTo(m)) changed.push([m, l, was]); }
+  const goals = (m) => (m.status === 'LIVE' ? m.live?.g : m.status === 'FT' ? m.ft : null)?.join('-');
+  const scored = new Set(); // rows whose score went up while on screen
+  for (const l of state.data?.leagues || []) for (const m of l.matches) {
+    const was = m.status, g = goals(m);
+    if (applyLiveTo(m)) { changed.push([m, l, was]); if (was === 'LIVE' && g !== goals(m)) scored.add(m); }
+  }
   const moved = changed.some(([m, , was]) => m.status !== was); // kick-off or final whistle: filters and the Live count change
   if (moved && renderList.shownData === state.data && $('#main .datebar')) renderList();
   else if (changed.length && renderList.shownData === state.data && $('#main .datebar')) {
@@ -656,14 +661,18 @@ function updateLive() {
       const t = document.createElement('div');
       t.innerHTML = rowHtml(m, cols, byTime ? l : null);
       const row = t.firstElementChild;
+      if (scored.has(m)) row.classList.add('goal');
       row.addEventListener('click', () => { location.hash = `#/m/${encodeURIComponent(m.id)}`; });
       el.replaceWith(row);
     }
   }
-  const d = state.detail?.match;
+  const d = state.detail?.match, dg = d && goals(d), dWas = d?.status;
   if (d && applyLiveTo(d) && !$('#detail').hidden) {
     const mid = $('#detail .sb-mid');
     if (mid) mid.innerHTML = sbMid(d, state.detail.prediction);
+    if (dWas === 'LIVE' && dg !== goals(d)) mid?.querySelector('.big')?.classList.add('goal');
+    const sg = $('#detail .sb-goals');
+    if (sg) sg.innerHTML = sbGoals(d);
     if (state.tab === 'over') {
       const card = $('#ev-card'), html = eventsCard(d);
       if (card) card.outerHTML = html;
@@ -771,6 +780,21 @@ function sbMid(m, p) {
     <div class="sub" style="margin-top:6px">Esatto più probabile <b class="acc2">${p.expected.ft.score}</b> · PT <b class="acc2">${p.expected.ht.score}</b></div>`;
 }
 
+/** Scorers under the scoreboard, one line per player: "K. Mbappe 2', 19'". */
+function sbGoals(m) {
+  const side = (s) => {
+    const by = new Map();
+    for (const e of m.events || []) {
+      if (e.s !== s || !['goal', 'pen', 'og'].includes(e.k)) continue;
+      const key = `${e.p || '?'}${e.k === 'og' ? ' (aut.)' : ''}`;
+      by.set(key, [...(by.get(key) || []), `${e.m ?? ''}${e.x ? `+${e.x}` : ''}'${e.k === 'pen' ? ' rig.' : ''}`]);
+    }
+    return [...by].map(([p, mins]) => `<div>${esc(p)} ${mins.join(', ')}</div>`).join('');
+  };
+  const h = side('h'), a = side('a');
+  return h || a ? `<div>${h}</div><span class="ev-ico">⚽</span><div>${a}</div>` : '';
+}
+
 // Long team names in the scoreboard: smaller type, so they wrap between words instead of mid-word.
 const nameSize = (name) => { const n = String(name || ''); const w = Math.max(...n.split(/\s+/).map((x) => x.length)); return w > 13 ? 'xxl' : n.length > 22 || w > 12 ? 'xl' : n.length > 14 || w > 9 ? 'l' : ''; };
 
@@ -791,6 +815,7 @@ function renderDetail({ tabChanged = false } = {}) {
         <div class="sb-mid">${sbMid(m, p)}</div>
         <div class="sb-team">${crest(m.away, m.awayLogo)}<div class="name ${nameSize(m.away)}" title="${esc(m.away)}">${esc(m.away)}</div></div>
       </div>
+      <div class="sb-goals">${sbGoals(m)}</div>
       <div class="xgline">Goal attesi <b class="num">${fx(p.expected.xg[0])} – ${fx(p.expected.xg[1])}</b> · 1° tempo <b class="num">${fx(p.expected.xgHt[0])} – ${fx(p.expected.xgHt[1])}</b>
         ${p.ah ? ` · AH <b class="num">${sgn(p.ah.line)}</b>` : ''}${p.totalLine ? ` · Total <b class="num">${p.totalLine.line}</b>` : ''}
         ${m.xg ? ` · xG reali <b class="num">${fx(m.xg[0])} – ${fx(m.xg[1])}</b>` : ''}</div>
@@ -1224,9 +1249,13 @@ const TAB_RENDER = {
             <td class="r num"><b>${x.ft.join('-')}</b></td><td>${esc(x.away)}</td><td class="r num muted">${x.ht ? `(${x.ht.join('-')})` : ''}</td><td class="muted small">${esc(x.leagueName || '')}</td></tr>`).join('')}</table>`
     : '<div class="note">Nessun precedente negli archivi.</div>'}
         </div>
-        ${m.stats ? `<div class="card wide"><h3>Statistiche partita</h3><div class="kv">
+        ${m.stats ? `<div class="card wide"><h3>Statistiche partita</h3><div class="stats">
           ${Object.entries({ poss: 'Possesso palla', shots: 'Tiri', sot: 'Tiri in porta', corners: 'Calci d\'angolo', fouls: 'Falli', yellow: 'Ammonizioni', red: 'Espulsioni' })
-      .filter(([k]) => m.stats[k]).map(([k, n]) => { const u = k === 'poss' ? '%' : ''; return `<span class="k">${n}</span><span class="num">${m.stats[k][0]}${u} – ${m.stats[k][1]}${u}</span>`; }).join('')}
+      .filter(([k]) => m.stats[k]).map(([k, n]) => {
+        const u = k === 'poss' ? '%' : '', [h, a] = m.stats[k], both = h || a ? 0 : 1;
+        return `<div class="st"><b class="num">${h}${u}</b><span class="k">${n}</span><b class="num">${a}${u}</b>
+          <div class="st-bar"><i class="${h > a ? 'lead' : ''}" style="flex:${h + both}"></i><i class="${a > h ? 'lead' : ''}" style="flex:${a + both}"></i></div></div>`;
+      }).join('')}
         </div></div>` : ''}
       </div>`;
   },

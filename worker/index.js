@@ -89,11 +89,15 @@ export class LiveHub extends DurableObject {
   async get() {
     const now = Date.now();
     if (!this.body) { const b = await this.ctx.storage.get('body'); if (b) { this.body = b.body; this.at = b.at; } }
-    if (this.body && (now - this.at < TTL || now - this.failAt < RETRY_AFTER_ERROR)) return this.body;
+    // err: why the copy is old (shown in the X-Live-Error header, so a stuck feed can be diagnosed from outside)
+    const res = () => ({ body: this.body, err: now - this.at > TTL ? this.lastErr || null : null });
+    if (this.body && (now - this.at < TTL || now - this.failAt < RETRY_AFTER_ERROR)) return res();
     this.inflight ||= this.refresh().finally(() => { this.inflight = null; });
-    try { return await this.inflight; } catch (e) {
+    try { await this.inflight; this.lastErr = null; return { body: this.body, err: null }; } catch (e) {
       this.failAt = Date.now();
-      if (this.body) return this.body; // API down or rate-limited: last good answer
+      this.lastErr = String(e?.message || e).slice(0, 300);
+      console.error('[live] refresh failed:', this.lastErr);
+      if (this.body) return res(); // API down or rate-limited: last good answer
       throw e;
     }
   }
@@ -105,8 +109,10 @@ export default {
     if (url.pathname !== '/api/live') return env.ASSETS.fetch(request);
     if (!env.APIFOOTBALL_KEY) return Response.json({ error: 'APIFOOTBALL_KEY non impostata' }, { status: 503 });
     try {
-      const body = await env.LIVE.get(env.LIVE.idFromName('live')).get();
-      return new Response(body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      const { body, err } = await env.LIVE.get(env.LIVE.idFromName('live')).get();
+      const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
+      if (err) headers['X-Live-Error'] = err.replace(/[^\x20-\x7e]/g, '?');
+      return new Response(body, { headers });
     } catch (e) {
       return Response.json({ error: e.message }, { status: 502, headers: { 'Cache-Control': 'no-store' } });
     }

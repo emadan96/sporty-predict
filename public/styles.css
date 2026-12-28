@@ -804,3 +804,28 @@ body.sheet-open { overflow: hidden; }
   .ord-btn { width: 38px; height: 38px; }
 }
 .ord-sheet:focus { outline: none; }
+
+/* ============================================================ large screens: list left, match sheet right */
+@media (min-width: 1200px) {
+  .layout { grid-template-columns: minmax(0, 600px) minmax(0, 1fr); max-width: 1560px; }
+  main { padding: calc(var(--spacing) * 5); }
+  /* competitions: drawer from the menu button, as on phones */
+  #menu.only-mobile, #menu-close.only-mobile { display: grid !important; }
+  .sidebar {
+    position: fixed; top: 0; left: 0; bottom: 0; height: auto; width: 320px; z-index: 70;
+    transform: translateX(-102%); transition: transform .22s ease; box-shadow: var(--shadow); padding-top: 14px;
+  }
+  body.nav-open .sidebar { transform: none; }
+  body.nav-open .nav-backdrop { display: block; position: fixed; inset: 0; background: rgb(2 6 23 / .45); z-index: 65; }
+  /* the match sheet is a column of the page, not a layer over it */
+  .detail {
+    position: sticky; top: var(--topbar-h); align-self: start; height: calc(100vh - var(--topbar-h)); width: auto;
+    z-index: 1; box-shadow: none; border-left: 1px solid var(--border);
+  }
+  .detail[hidden] { display: block; }
+  .detail-backdrop { display: none !important; }
+  #detail .d-close { display: none; }
+  .dense-chip { display: none; }
+  .filters { flex-wrap: wrap; }
+  .row.sel { background: color-mix(in srgb, var(--primary) 12%, transparent); box-shadow: inset 3px 0 0 var(--primary); }
+}

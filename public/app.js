@@ -121,11 +121,12 @@ async function loadList(date, league) {
   // Coming back from a match sheet: the same list is already on screen, keep it (and its loaded
   // logos) instead of rebuilding everything.
   const key = `${date}|${state.league || ''}`;
-  if (renderList.shownKey === key && renderList.shownData === state.data && $('#main .datebar')) { prefetchAround(date); pollLive(); return; }
+  if (renderList.shownKey === key && renderList.shownData === state.data && $('#main .datebar')) { prefetchAround(date); pollLive(); defaultDetail(); return; }
   renderSidebar();
   renderList();
   prefetchAround(date);
   pollLive();
+  defaultDetail();
 }
 
 // Sidebar like Sofascore: pinned competitions, a grid of the major ones, then every competition grouped by
@@ -439,8 +440,27 @@ function passStatus(m) {
 // Desktop list: compact rows (teams, score, 1X2 pick, index) unless "Tabella completa" is on.
 // Mobile keeps its own card layout, built from the full row.
 const WIDE = matchMedia('(min-width: 901px)');
-const compact = () => !state.dense && WIDE.matches;
+// Large screens: list on the left, match sheet always open on the right (competitions in the side drawer).
+const SPLIT = matchMedia('(min-width: 1200px)');
+const split = () => SPLIT.matches;
+const compact = () => split() || (!state.dense && WIDE.matches);
 WIDE.addEventListener('change', () => { if (renderList.shownData === state.data && $('#main .datebar')) renderList(); });
+SPLIT.addEventListener('change', () => {
+  if (!split() && !location.hash.startsWith('#/m/')) closeDetail(false);
+  if (renderList.shownData === state.data && $('#main .datebar')) { renderList(); defaultDetail(); }
+});
+/** Split view with no match chosen yet: show the first live match, else the first one in the list. */
+function defaultDetail() {
+  if (!split() || state.detail || location.hash.startsWith('#/m/')) return;
+  const row = $('#main .row .time.live')?.closest('.row') || $('#main .row');
+  if (row) openDetail(row.dataset.id);
+}
+/** Highlights the row of the match shown in the side panel. */
+function markSelected() {
+  document.querySelectorAll('#main .row.sel').forEach((r) => r.classList.remove('sel'));
+  const id = split() && state.detail?.match.id;
+  if (id) $(`#main .row[data-id="${CSS.escape(id)}"]`)?.classList.add('sel');
+}
 
 const COLS = {
   FT: [['1', (p) => p.x12.home, 'x'], ['X', (p) => p.x12.draw, 'x'], ['2', (p) => p.x12.away, 'x'], ['O2.5', (p) => p.over25], ['GG', (p) => p.btts], ['MG 2-4', (p) => p.mg]],
@@ -553,6 +573,7 @@ function renderList() {
     renderList();
   }));
   main.querySelectorAll('.row').forEach((el) => el.addEventListener('click', () => { location.hash = `#/m/${encodeURIComponent(el.dataset.id)}`; }));
+  markSelected();
 }
 
 const outcomeKey = ([h, a]) => (h > a ? 'home' : h === a ? 'draw' : 'away');
@@ -718,6 +739,7 @@ function updateLive() {
       t.innerHTML = rowHtml(m, cols, byTime ? l : null);
       const row = t.firstElementChild;
       if (scored.has(m)) row.classList.add('goal');
+      if (split() && state.detail?.match.id === m.id) row.classList.add('sel');
       row.addEventListener('click', () => { location.hash = `#/m/${encodeURIComponent(m.id)}`; });
       el.replaceWith(row);
     }
@@ -816,19 +838,26 @@ function eventsCard(m) {
 // ---------------------------------------------------------------- detail view
 async function openDetail(id) {
   const panel = $('#detail');
-  panel.hidden = false; $('#detail-backdrop').hidden = false;
-  document.body.style.overflow = 'hidden';
+  panel.hidden = false;
+  if (!split()) { $('#detail-backdrop').hidden = false; document.body.style.overflow = 'hidden'; } // side panel: the list keeps scrolling
+  openDetail.want = id; // quick clicks: only the last match asked for is drawn
   if (state.detail?.match.id !== id) {
     panel.innerHTML = '<div class="loading">Calcolo pronostico completo…</div>';
-    try { state.detail = await api(`/api/match?id=${encodeURIComponent(id)}`); } catch (e) { panel.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+    let d;
+    try { d = await api(`/api/match?id=${encodeURIComponent(id)}`); } catch (e) { if (openDetail.want === id) panel.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+    if (openDetail.want !== id) return;
+    state.detail = d;
     state.tab = 'over'; state.sub = { pred: 'ft', odds: 'book' };
+    panel.scrollTop = 0;
   }
   applyLiveTo(state.detail.match);
   renderDetail();
+  markSelected();
   pollLive();
 }
 
 function closeDetail(navigate = true) {
+  if (split()) return; // the side panel always shows a match
   $('#detail').hidden = true; $('#detail-backdrop').hidden = true;
   document.body.style.overflow = '';
   if (navigate) location.hash = listHash(state.date || todayRome(), state.league);
@@ -1463,7 +1492,7 @@ if (!STATIC) setInterval(async () => {
 
 // Back to top: follows whichever container is scrolling (page or the match sheet).
 const toTop = $('#to-top');
-const activeScroller = () => ($('#detail').hidden ? document.scrollingElement : $('#detail'));
+const activeScroller = () => (split() || $('#detail').hidden ? document.scrollingElement : $('#detail'));
 const updateToTop = () => { toTop.classList.toggle('show', activeScroller().scrollTop > 480); };
 window.addEventListener('scroll', updateToTop, { passive: true });
 $('#detail').addEventListener('scroll', updateToTop, { passive: true });

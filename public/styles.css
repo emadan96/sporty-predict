@@ -290,6 +290,27 @@ main { padding: calc(var(--spacing) * 6); min-width: 0; }
 .pin.on { opacity: 1; color: var(--primary-foreground); background: var(--primary); }
 .pin.on svg { fill: currentColor; }
 .league-head .pin { margin-left: 4px; }
+.side-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 4px 12px 6px; }
+.side-tile {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 4px 8px; border-radius: 10px;
+  background: var(--muted); color: inherit; text-decoration: none; text-align: center; font-size: 11px; font-weight: 600; line-height: 1.15;
+}
+.side-tile:hover { background: var(--sidebar-accent); }
+.side-tile.active { background: var(--sidebar-primary); color: var(--sidebar-primary-foreground); }
+.side-tile .flag.logo, .side-tile .flag { width: 28px; height: 28px; }
+.side-tile .st-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.side-tile .cnt { position: absolute; top: 4px; right: 6px; font-size: 10px; font-weight: 500; opacity: .6; }
+.side-country > summary {
+  display: flex; align-items: center; gap: 10px; padding: 8px 16px; cursor: pointer; list-style: none; font-size: 13px; font-weight: 600; user-select: none;
+}
+.side-country > summary::-webkit-details-marker { display: none; }
+.side-country > summary::after { content: '›'; margin-left: 6px; color: var(--muted-foreground); transition: transform .15s; }
+.side-country[open] > summary::after { transform: rotate(90deg); }
+.side-country > summary:hover { background: var(--sidebar-accent); }
+.side-country > summary .flag { width: 20px; height: 14px; }
+.side-country > summary .cnt { margin-left: auto; font-size: 12px; font-weight: 500; color: var(--muted-foreground); }
+.side-country .side-item .side-league { padding-left: 28px; }
+.flag.globe { background: transparent; display: inline-grid; place-items: center; font-size: 14px; height: auto; }
 .side-item { position: relative; }
 .side-item .side-league { padding-right: 40px; }
 .side-item .pin { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); width: 26px; height: 26px; }
@@ -660,6 +681,15 @@ html, .sidebar, .detail, .search-results, .card table.t, .table-scroll {
 .row.goal, .sb-mid .big.goal { animation: goal-flash 4s ease-out; }
 @keyframes goal-flash { 0%, 30% { background: color-mix(in srgb, var(--negative) 28%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .row.goal, .sb-mid .big.goal { animation: none; } }
+/* compact desktop row: teams + score, then the 1X2 sign and the index pick */
+.cpick { display: grid; grid-template-columns: 84px 150px; gap: 6px; align-items: stretch; }
+.cpick .pc { padding: 6px 8px; display: flex; align-items: center; justify-content: center; }
+.cpick .pc.idx { flex-direction: column; gap: 1px; }
+.cpick .pc.idx.empty { background: transparent; }
+.row:has(.cpick) .teams { max-width: 520px; }
+.dense-chip { display: inline-flex; }
+@media (max-width: 900px) { .dense-chip { display: none; } }
+
 /* starred match */
 .tcol { display: flex; flex-direction: column; align-items: center; gap: 3px; }
 .mstar {

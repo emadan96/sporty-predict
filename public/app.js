@@ -43,7 +43,7 @@ const store = {
 };
 
 const state = {
-  leagues: [], dates: null, status: null, date: null, league: null, filter: 'all', time: 'all', topFirst: store.get('topFirst', true), favs: new Set(store.get('favs', [])), favMatches: new Set(store.get('favMatches', [])), data: null, detail: null, tab: 'over', sub: { pred: 'ft', odds: 'book' },
+  leagues: [], dates: null, status: null, date: null, league: null, filter: 'all', time: 'all', topFirst: store.get('topFirst', true), favs: new Set(store.get('favs', [])), favMatches: new Set(store.get('favMatches', [])), dense: store.get('dense', false), data: null, detail: null, tab: 'over', sub: { pred: 'ft', odds: 'book' },
   tf: 'FT', trendTf: 'FT', collapsed: new Set(store.get('collapsed', [])),
 };
 const leagueBy = (code) => state.leagues.find((l) => l.code === code) || state.data?.leagues.find((l) => l.code === code) || { code, name: code, country: '' };
@@ -128,18 +128,23 @@ async function loadList(date, league) {
   pollLive();
 }
 
-const CATS = ['Coppe internazionali', 'Nazionali', 'Campionati', 'Coppe nazionali'];
+// Sidebar like Sofascore: pinned competitions, a grid of the major ones, then every competition grouped by
+// country in folding sections (the open ones are remembered; the country of the shown league is always open).
+const openCountries = new Set(store.get('openCountries', []));
+const COUNTRY_FIRST = ['Italia', 'Mondo', 'Europa'];
+const countryRank = (c) => { const i = COUNTRY_FIRST.indexOf(c); return i < 0 ? COUNTRY_FIRST.length : i; };
 
 function renderSidebar() {
   const day = state.data?.leagues || [];
   const filter = ($('#league-filter')?.value || '').toLowerCase();
-  const byCat = new Map(CATS.map((c) => [c, []]));
-  for (const l of day) {
-    if (filter && !`${l.name} ${l.country}`.toLowerCase().includes(filter)) continue;
-    const cat = l.category || 'Campionati';
-    if (!byCat.has(cat)) byCat.set(cat, []);
-    byCat.get(cat).push(l);
-  }
+  const shown = day.filter((l) => !filter || `${l.name} ${l.country}`.toLowerCase().includes(filter));
+  const byCountry = new Map();
+  for (const l of shown) { const c = l.country || 'Altro'; if (!byCountry.has(c)) byCountry.set(c, []); byCountry.get(c).push(l); }
+  const countries = [...byCountry].sort(([a], [b]) => countryRank(a) - countryRank(b) || a.localeCompare(b, 'it'));
+  const top = shown.filter((l) => isMajor(l.code)).sort((a, b) => majorRank(a.code) - majorRank(b.code));
+  const countryIcon = (ls) => { const f = ls.find((l) => l.flag || l.flagUrl); return f ? leagueIcon({ flag: f.flag, flagUrl: f.flagUrl }) : '<span class="flag globe">🌍</span>'; };
+  const tile = (l) => `<a class="side-tile ${state.league === l.code ? 'active' : ''}" href="${listHash(state.date, l.code)}" title="${esc(l.name)} · ${esc(l.country)}">
+      ${leagueIcon(l)}<span class="st-name">${esc(l.name.replace(/^UEFA /, ''))}</span><span class="cnt">${l.matches.length}</span></a>`;
   const item = (l) => `
     <div class="side-item">
       <a class="side-league ${state.league === l.code ? 'active' : ''}" href="${listHash(state.date, l.code)}">
@@ -147,15 +152,27 @@ function renderSidebar() {
         <span class="cnt">${l.matches.length}</span>
       </a>${pinBtn(l.code)}
     </div>`;
-  const favs = day.filter((l) => state.favs.has(l.code) && (!filter || `${l.name} ${l.country}`.toLowerCase().includes(filter)));
+  const favs = shown.filter((l) => isFav(l.code));
   const nav = $('#leagues');
   nav.innerHTML = `
     <a class="side-league ${!state.league ? 'active' : ''}" href="${listHash(state.date)}">⚽ <span class="sl-txt"><span>Tutte le competizioni</span></span>
       <span class="cnt">${day.reduce((s, l) => s + l.matches.length, 0)}</span></a>
     ${favs.length ? `<div class="side-cat">Preferiti</div>${favs.map(item).join('')}` : ''}
-    ${[...byCat].filter(([, ls]) => ls.length).map(([cat, ls]) => `<div class="side-cat">${esc(cat)}</div>${ls.map(item).join('')}`).join('')}
+    ${top.length ? `<div class="side-cat">Competizioni principali</div><div class="side-tiles">${top.map(tile).join('')}</div>` : ''}
+    ${countries.length ? '<div class="side-cat">Per paese</div>' : ''}
+    ${countries.map(([c, ls]) => `
+      <details class="side-country" data-country="${esc(c)}" ${filter || openCountries.has(c) || ls.some((l) => l.code === state.league) ? 'open' : ''}>
+        <summary>${countryIcon(ls)}<span class="sc-name">${esc(c)}</span><span class="cnt">${ls.reduce((s, l) => s + l.matches.length, 0)}</span></summary>
+        ${ls.map(item).join('')}
+      </details>`).join('')}
     ${!day.length ? '<div class="note" style="padding:8px 16px">Nessuna competizione in questa data.</div>' : ''}`;
   nav.querySelectorAll('[data-pin]').forEach((b) => b.addEventListener('click', onPin));
+  nav.querySelectorAll('.side-country > summary').forEach((s) => s.addEventListener('click', () => {
+    if (filter) return; // opened by the search, not by the user
+    const c = s.parentElement.dataset.country;
+    if (s.parentElement.open) openCountries.delete(c); else openCountries.add(c); // runs before the toggle
+    store.set('openCountries', [...openCountries]);
+  }));
 }
 
 const FILTERS = [
@@ -419,6 +436,12 @@ function passStatus(m) {
   }
 }
 
+// Desktop list: compact rows (teams, score, 1X2 pick, index) unless "Tabella completa" is on.
+// Mobile keeps its own card layout, built from the full row.
+const WIDE = matchMedia('(min-width: 901px)');
+const compact = () => !state.dense && WIDE.matches;
+WIDE.addEventListener('change', () => { if (renderList.shownData === state.data && $('#main .datebar')) renderList(); });
+
 const COLS = {
   FT: [['1', (p) => p.x12.home, 'x'], ['X', (p) => p.x12.draw, 'x'], ['2', (p) => p.x12.away, 'x'], ['O2.5', (p) => p.over25], ['GG', (p) => p.btts], ['MG 2-4', (p) => p.mg]],
   PT: [['1 PT', (p) => p.htX12.home, 'x'], ['X PT', (p) => p.htX12.draw, 'x'], ['2 PT', (p) => p.htX12.away, 'x'], ['O0.5', (p) => p.htOver05], ['O1.5', (p) => p.htOver15], ['MG 0-1', (p) => p.mgHt]],
@@ -441,7 +464,7 @@ function renderList() {
   const byTime = state.time !== 'all'; // time filter: one list in kick-off order
   const ordered = orderLeagues(leagues);
   const canDrag = !byTime && ordered.length > 1;
-  const hcols = `<div class="hcols"><span class="oh">1 · X · 2</span><span>AH</span><span>Tot</span>${cols.map(([n]) => `<span>${n}</span>`).join('')}<span>Esatto</span><span class="ih">Indice</span></div>`;
+  const hcols = compact() ? '' : `<div class="hcols"><span class="oh">1 · X · 2</span><span>AH</span><span>Tot</span>${cols.map(([n]) => `<span>${n}</span>`).join('')}<span>Esatto</span><span class="ih">Indice</span></div>`;
   let blocks;
   if (byTime) {
     const rows = [];
@@ -500,6 +523,7 @@ function renderList() {
       <button class="chip top-chip ${state.topFirst && !byTime ? 'active' : ''}" data-top ${byTime ? 'disabled title="Con il filtro orario le partite sono in ordine di inizio"' : 'title="Coppe europee, top 5 campionati e grandi tornei per nazionali sempre in alto"'}>${STAR}Top in alto</button>
       ${!byTime && !state.league && (state.data.leagues || []).length > 1 ? `<button class="chip ord-chip" data-order title="Scegli l'ordine delle competizioni">${GRIP}Riordina</button>` : ''}
       ${FILTERS.map(([k, v]) => `<button class="chip ${state.filter === k ? 'active' : ''}" data-filter="${k}">${k === 'live' && liveCount ? `<span class="ldot"></span>${v} <b class="num">${liveCount}</b>` : k === 'value' && valueCount ? `${v} <b class="num">${valueCount}</b>` : k === 'fav' && favCount ? `${v} <b class="num">${favCount}</b>` : v}</button>`).join('')}
+      <button class="chip dense-chip ${state.dense ? 'active' : ''}" data-dense title="Mostra quote, linee e tutte le percentuali in colonna">Tabella completa</button>
       ${played ? `<span class="chip stat" title="Esito 1X2 più probabile indovinato sulle partite finite mostrate">1X2 centrati <b>${hits}/${played}</b> (${pct(hits / played)})</span>` : ''}
     </div>
     ${total ? blocks : `<div class="empty">Nessuna partita ${state.filter !== 'all' || state.time !== 'all' ? 'con questi filtri' : 'per questa data'}${state.league ? ' in questa competizione' : ''}.<br><br>
@@ -516,6 +540,7 @@ function renderList() {
   main.querySelectorAll('[data-pin]').forEach((b) => b.addEventListener('click', onPin));
   main.querySelector('[data-order]')?.addEventListener('click', openOrderSheet);
   bindListDrag(main);
+  main.querySelector('[data-dense]')?.addEventListener('click', () => { state.dense = !state.dense; store.set('dense', state.dense); renderList(); });
   main.querySelector('[data-top]')?.addEventListener('click', () => { state.topFirst = !state.topFirst; store.set('topFirst', state.topFirst); renderList(); });
   main.querySelector('[data-time]')?.addEventListener('change', (e) => { state.time = e.target.value; renderList(); });
   main.querySelectorAll('[data-date]').forEach((el) => el.addEventListener('click', () => { location.hash = listHash(el.dataset.date, state.league); }));
@@ -550,6 +575,20 @@ function oddsCells(move) {
       <b>${fmt(cur.line)}</b><small>${fx(cur.odds?.[0])} · ${fx(cur.odds?.[1])}</small></div>`;
   };
   return x12 + lineCell(c?.ah, o?.ah, sgn) + lineCell(c?.ou, o?.ou, (l) => fx(l, l % 0.5 ? 2 : 1));
+}
+
+/** Compact row, right side: most likely 1X2 sign (green/red once played) and the index pick. */
+function compactPick(m) {
+  const p = m.pred;
+  if (!p) return '<div class="cpick"></div>';
+  const isPt = state.tf === 'PT';
+  const x12 = isPt ? p.htX12 : p.x12, sc = isPt ? m.ht : m.ft;
+  const top = topKey(x12);
+  const res = m.status === 'FT' && sc ? outcomeKey(sc) : null;
+  return `<div class="cpick num">
+    <span class="pc top ${res ? (res === top ? 'hit' : 'miss') : ''}" title="Esito più probabile${isPt ? ' del 1° tempo' : ''}"><b>${{ home: '1', draw: 'X', away: '2' }[top]}${isPt ? ' PT' : ''} · ${pct(x12[top])}</b></span>
+    ${p.index ? `<span class="pc idx" title="Mercato più solido: modello ${pct(p.index.model)}"><b>${esc(p.index.label)}</b><small class="idx-p">${pct(p.index.score)}</small></span>` : '<span class="pc idx empty"></span>'}
+  </div>`;
 }
 
 function rowHtml(m, cols, league = null) {
@@ -593,7 +632,7 @@ function rowHtml(m, cols, league = null) {
         <div class="t ${winA ? 'win' : ''}">${teamLogo(m.awayLogo)}<span class="tn" title="${esc(m.away)}">${esc(m.away)}</span>${rc(1)}</div>
         <div class="s num ${lv ? 'live' : ''}">${sc ? sc[1] ?? '' : ''}${fin && m.ht ? `<span class="htsc">(${m.ht[1]})</span>` : ''}</div>
       </div>
-      <div class="rcols num">${oddsCells(m.move)}${pc}</div>
+      ${compact() ? compactPick(m) : `<div class="rcols num">${oddsCells(m.move)}${pc}</div>`}
     </div>`;
 }
 
